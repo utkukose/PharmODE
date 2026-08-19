@@ -1,0 +1,775 @@
+Metadata-Version: 2.4
+Name: pharmode
+Version: 1.0.0
+Summary: Automated PK/PD ODE model identification, validation and interpretation
+Author-email: Utku Kose <utkukose@gmail.com>
+Maintainer-email: Utku Kose <utkukose@gmail.com>
+License: MIT
+Project-URL: Homepage, https://github.com/utkukose/pharmode
+Project-URL: Repository, https://github.com/utkukose/pharmode
+Project-URL: Issues, https://github.com/utkukose/pharmode/issues
+Project-URL: Documentation, https://github.com/utkukose/pharmode#readme
+Keywords: pharmacokinetics,pharmacodynamics,PKPD,compartmental-model,ODE,system-identification,model-selection,bayesian-inference,neural-ode,explainable-ai,drug-development
+Classifier: Development Status :: 4 - Beta
+Classifier: Intended Audience :: Science/Research
+Classifier: Intended Audience :: Healthcare Industry
+Classifier: License :: OSI Approved :: MIT License
+Classifier: Operating System :: OS Independent
+Classifier: Programming Language :: Python :: 3
+Classifier: Programming Language :: Python :: 3.9
+Classifier: Programming Language :: Python :: 3.10
+Classifier: Programming Language :: Python :: 3.11
+Classifier: Programming Language :: Python :: 3.12
+Classifier: Topic :: Scientific/Engineering :: Bio-Informatics
+Classifier: Topic :: Scientific/Engineering :: Medical Science Apps.
+Classifier: Topic :: Scientific/Engineering :: Mathematics
+Requires-Python: >=3.9
+Description-Content-Type: text/markdown
+License-File: LICENSE
+Requires-Dist: numpy>=1.21
+Requires-Dist: scipy>=1.7
+Provides-Extra: plot
+Requires-Dist: matplotlib>=3.4; extra == "plot"
+Requires-Dist: plotly>=5.0; extra == "plot"
+Provides-Extra: bayesian
+Requires-Dist: pymc>=5.0; extra == "bayesian"
+Requires-Dist: arviz>=0.15; extra == "bayesian"
+Requires-Dist: matplotlib>=3.4; extra == "bayesian"
+Provides-Extra: neural
+Requires-Dist: torch>=2.0; extra == "neural"
+Requires-Dist: torchdiffeq>=0.2.3; extra == "neural"
+Provides-Extra: all
+Requires-Dist: matplotlib>=3.4; extra == "all"
+Requires-Dist: plotly>=5.0; extra == "all"
+Requires-Dist: pymc>=5.0; extra == "all"
+Requires-Dist: arviz>=0.15; extra == "all"
+Requires-Dist: torch>=2.0; extra == "all"
+Requires-Dist: torchdiffeq>=0.2.3; extra == "all"
+Provides-Extra: dev
+Requires-Dist: pytest>=7.0; extra == "dev"
+Requires-Dist: pytest-cov; extra == "dev"
+Requires-Dist: black; extra == "dev"
+Requires-Dist: ruff; extra == "dev"
+Requires-Dist: build; extra == "dev"
+Requires-Dist: twine; extra == "dev"
+Dynamic: license-file
+
+# PharmODE
+
+**Automated PK/PD ODE Model Identification Library**
+
+> Provide concentration–time data, obtain the mathematical model.
+
+[![Python](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://python.org)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+---
+
+## What it does
+
+PharmODE takes concentration–time data and a dosing description, then automatically:
+
+1. **Runs non-compartmental analysis (NCA)** — Cmax, Tmax, AUC, t½, λz, CL, Vd, MRT
+2. **Identifies the ODE model** — ranks 1/2/3-compartment linear, Michaelis–Menten and TMDD structures by AIC
+3. **Estimates parameters** — via global optimisation, Bayesian MCMC, or a Neural ODE
+4. **Checks identifiability** — the absorption–elimination flip-flop and terminal phases that extend beyond the sampling window, neither of which goodness of fit detects
+5. **Validates the result** — statistical diagnostics *and* physiological plausibility checks, summarised as a single trust score
+6. **Explains the model** — sensitivity ranking, what-if simulation, Sobol indices, partial dependence
+7. **Renders the mathematics** — the discovered ODE system as a publication-quality figure
+
+No structural specification and no starting values are required; both are
+determined from the data. The [comparison below](#position-among-the-python-pkpd-packages)
+sets out how this differs from the other Python packages in the area.
+
+---
+
+## Installation
+
+```bash
+pip install pharmode
+```
+
+Optional extras:
+
+```bash
+pip install pharmode[plot]      # matplotlib + plotly figures
+pip install pharmode[bayesian]  # PyMC engine
+pip install pharmode[neural]    # PyTorch Neural ODE engine
+pip install pharmode[all]       # everything
+```
+
+The classical engine requires only `numpy` and `scipy`.
+
+---
+
+## Quick start
+
+```python
+import pharmode as pm
+
+time = [0, 0.5, 1, 2, 4, 8, 12, 24]     # hours
+conc = [0, 45, 78, 65, 42, 21, 11, 3]   # ng/mL
+dose = 100                              # mg
+
+result = pm.fit(time, conc, dose=dose, route="oral")
+# max_iter lowers the optimiser budget for exploratory work:
+#   pm.fit(time, conc, dose=dose, route="oral", max_iter=50)
+
+print(result.model_name)   # '2cmt_oral'
+print(result.params)       # {'CL': 2.31, 'Vd1': 18.4, 'Q': 1.12, ...}
+print(result.score)        # 91.2  (trust score out of 100)
+print(result.summary())    # full text report
+```
+
+The identified model is reported as mathematics, not only as a parameter
+table. `result.model.equation` returns the fitted differential equations,
+and `summary()` includes them:
+
+```
+  Differential equations (fitted values substituted):
+
+    dA/dt = -1.48878·A
+    dC/dt = 0.0503806·A - 0.051697·C
+
+  Structure:
+    dA/dt = -ka·A
+    dC/dt = (ka/Vd)·A - (CL/Vd)·C
+
+  Initial conditions:
+    A(0) = 320,  all concentrations = 0
+
+  Explicit solution:
+    C(t) = 11.2185 · (exp(-0.051697·t) - exp(-1.48878·t))
+
+  Derived:
+    ke      (1/time)  : 0.0517066
+    t½ terminal (time): 13.4054
+    Tmax    (time)    : 2.33825
+```
+
+An explicit solution is shown only for the one-compartment linear models,
+which are the only ones that have one; everything else is solved numerically.
+
+For more than one compartment the elimination micro-constant `CL/V1` and the
+observable terminal rate are different quantities, so the derived block
+separates them: `t½ alpha` for the distribution phase, `t½ terminal` for the
+phase that governs the decline after distribution is complete, and `Vss` for
+the sum of the volumes. The terminal value is obtained from the smallest
+eigenvalue of the disposition system and is the one comparable with a
+published half-life.
+
+Render the identified model as mathematics:
+
+```python
+from pharmode.viz.equation import show_model
+
+show_model(result, save_path="model.png")     # matplotlib
+show_model(result, backend="plotly")          # interactive
+show_model(result, backend="latex")           # Jupyter / LaTeX
+```
+
+### Absorption–elimination identifiability
+
+For first-order oral absorption the concentration curve is unchanged when
+`ka` and `ke` are exchanged and the volume is rescaled, so the fit has two
+equivalent optima. One of them returns a volume and half-life that are not
+physiologically interpretable while fitting the data just as well — on the
+Theophylline dataset this affected 5 of 12 subjects, returning volumes below
+6 L against a non-compartmental estimate of 22–37 L, with R² above 0.9
+throughout.
+
+PharmODE therefore constrains oral fits to `ka > ke` by default and reports
+when the two rates are too close to separate:
+
+```python
+result = pm.fit(time, conc, dose=320, route="oral")          # constrained
+result = pm.fit(time, conc, dose=320, route="oral",
+                allow_flip_flop=True)                        # other branch
+```
+
+Absorption-rate-limited drugs are real, so the alternative branch remains
+reachable; it is simply not the default. When `ka` and `ke` fall within a
+factor of two the validation layer flags the fit, because the separation is
+then not determined by the data.
+
+`examples/identifiability_demo.py` reproduces the problem on Theophylline
+subject 9, where the two branches agree to four decimal places in R²:
+
+```
+Local optimiser, started near a plausible volume
+  start ka=1.0     CL= 2.824  Vd=  32.60  ka= 8.866  R2=0.9663
+Local optimiser, started inside the flip-flop basin
+  start Vd=0.3     CL= 2.824  Vd=   0.32  ka= 0.087  R2=0.9663  <-- below plasma volume
+Global optimiser, no starting value
+  seed=0           CL= 2.824  Vd=   0.32  ka= 0.087  R2=0.9663  <-- below plasma volume
+  seed=2           CL= 2.824  Vd=  32.60  ka= 8.866  R2=0.9663
+```
+
+The distinction matters for what a tool can promise. A local optimiser given
+a sensible starting volume stays on the plausible branch, so a package that
+asks the user for starting values has passed the problem to the user. A
+package that identifies models automatically cannot ask, has to search
+globally, and lands on the wrong branch a substantial fraction of the time —
+two of four seeds above. Automatic identification therefore needs a
+structural constraint rather than a better optimiser, which is what the
+`ka > ke` default provides.
+
+### Terminal-phase identifiability
+
+A second constraint applies to structure selection. A half-life is estimated
+from a decline that was observed, so a candidate whose terminal phase runs
+well past the last sample has placed a slow compartment where nothing
+constrains it. Goodness of fit does not object, because the curve inside the
+sampling window is unaffected.
+
+The effect is large enough to change the selected structure. On the
+Indomethacin dataset — eleven observations per subject over eight hours — a
+ranking by AIC chose a three-compartment model for three of six subjects and
+returned terminal half-lives of 97 h, 17 h and 1360 h, at R² above 0.997.
+
+Two responses were considered, and the comparison between them is
+informative. The first was to change the ranking criterion to AICc (Hurvich
+& Tsai 1989), the small-sample form appropriate to ten or fifteen
+observations. It does not work. Run on the same six subjects it still selects
+three compartments for two of them, and for a third it selects two
+compartments with a terminal half-life of 479 h:
+
+| Subject | Ranked by AIC | Ranked by AICc | AIC + constraint |
+|---|---|---|---|
+| 1 | 2cmt, 4.1 h | 2cmt, 4.1 h | 2cmt, 4.1 h |
+| 2 | 2cmt, 2.6 h | 2cmt, 2.6 h | 2cmt, 2.6 h |
+| 3 | 3cmt, 96.8 h | 3cmt, 96.8 h | 2cmt, 8.4 h |
+| 4 | 3cmt, 17.2 h | 2cmt, 479.3 h | 3cmt, 17.2 h |
+| 5 | 2cmt, 4.1 h | 2cmt, 4.1 h | 2cmt, 4.1 h |
+| 6 | 3cmt, 1360.3 h | 3cmt, 1360.3 h | 2cmt, 4.3 h |
+
+The correction is also costly where it is not needed: its penalty term at
+these sample sizes is comparable to the criterion itself — 28 for a
+two-compartment oral model at ten observations — so it discards correct
+structures as readily as over-parameterised ones. PharmODE therefore ranks by
+AIC, counting the residual variance among the estimated parameters, and
+reports AICc alongside without using it.
+
+The reason a criterion cannot settle this is that it penalises a candidate
+for how many parameters it carries, not for where those parameters sit. A
+slow compartment estimated from observed data and one placed beyond the last
+sample cost exactly the same. The second response asks the question the
+criterion cannot, classifying candidates by how far their terminal phase
+extends past the record:
+
+```python
+result = pm.fit(time, conc, dose=25, route="iv",
+                terminal_window_factor=2.0,    # flagged beyond this
+                terminal_reject_factor=5.0)    # dropped beyond this
+```
+
+Within two observation spans the half-life is treated as measured; between
+two and five it is retained while the validation layer records the
+extrapolation and lowers the trust score; beyond five the candidate leaves
+the ranking. The lower threshold mirrors the non-compartmental requirement
+that a terminal slope be characterised over roughly two half-lives, read in
+the opposite direction. Both factors are adjustable, and setting
+`terminal_reject_factor=float("inf")` restores the unconstrained behaviour,
+which is how the table above was produced.
+
+A candidate is also dropped when its parameter count reaches the number of
+observations, since nothing is left to estimate the residual variance from.
+
+The comparison table reports what was set aside and why:
+
+```
+  Comparison Table (ranked by AIC):
+    Model                     AIC     AICc      BIC       R²  note
+    3cmt_iv                -26.10    11.23   -23.31   0.9975  terminal phase outside record
+    2cmt_iv                  4.15    16.15     6.14   0.9436  selected
+    1cmt_iv                 20.18    23.61    21.37   0.6516
+```
+
+The discarded candidate fits better by every statistic in the row. That is
+the situation the constraint exists for.
+
+The constraint also reports when a study design cannot support the
+parameters being sought, which is a different finding from a poor fit. In the
+benchmark suite the metformin entry pairs literature parameters implying a
+115 h terminal phase (Vd2 595 L, Q 4.2 L/h) with a 24 h sampling grid. Fitted
+on that grid, the two-compartment candidate returns a terminal phase of some
+500 h and is set aside; the peripheral compartment is not identifiable from
+24 h of data by any method, and the constraint says so rather than reporting
+a number.
+
+`examples/validate_indometh.py` reproduces both tables above.
+
+---
+
+## Position among the Python PK/PD packages
+
+The distinguishing requirement is what has to be supplied before a fit can
+begin. The table below was produced by `examples/ecosystem_comparison.py`,
+which inspects the installed packages rather than describing them from
+documentation; running it reproduces these rows against whatever versions
+are present.
+
+| Package | Model structure | Initial estimates | Optimiser | Fits ODE models itself |
+|---|---|---|---|---|
+| **PharmODE** 1.0.0 | selected from a candidate set | not accepted | global (differential evolution) | yes |
+| Pharmpy 2.1.1 | searched (AMD, modelsearch) | **required** | local (BFGS) | no — external tool |
+| Chi 1.0.3 | written by the user (SBML) | drawn from a user-specified prior | global (PINTS CMAES) | yes |
+| PKPy | named by the user | **required** | local (Nelder–Mead, Powell) | yes |
+| pysb-pkpd 0.5.3 | written by the user (PySB macros) | — | none | simulation only |
+
+Two of these deserve elaboration.
+
+Pharmpy is the closest comparator, since its automatic model development
+workflow searches structures as PharmODE does. It nevertheless declines to
+start without initial estimates: `run_amd` raises `Initial estimate for CL is
+needed` when `cl_init` is absent, and likewise for `vc_init` and `mat_init`.
+Its built-in estimator is additionally restricted to models without
+differential equations — `check_input_model` raises on
+`model.statements.ode_system` — so compartmental analysis is delegated to
+NONMEM, nlmixr2 or rxODE, of which the first is commercially licensed and
+the latter two require R.
+
+PKPy fits without an external tool but takes both the structure and a value
+for every parameter; the Theophylline example distributed with it passes
+`Ka` 1.5, `CL` 2.8 and `V` 32.0, which are close to the estimates the fit
+subsequently returns.
+
+The pattern is consistent and it is not a shortcoming of those packages. A
+starting value confines a local optimiser to a plausible region, which is
+the efficient design when the analyst knows the drug. It is simply not
+available to a package that identifies the model automatically: such a
+package has to search globally, and a global search encounters the
+absorption–elimination flip-flop and the unidentifiable terminal phase
+directly. The two structural constraints described in this README — `ka > ke`
+and the terminal-phase window — are the price of removing the starting
+value, and the reason the automatic route requires them.
+
+---
+
+## Inference engines
+
+| `method` | Backend | Output |
+|---|---|---|
+| `'classical'` | SciPy Differential Evolution + LSODA | Point estimates, AIC/BIC ranking |
+| `'bayesian'` | PyMC (MCMC) | Posterior distributions, credible intervals, r-hat/ESS diagnostics |
+| `'neural'` | PyTorch + torchdiffeq | Data-driven dynamics, no structural assumption |
+| `'all'` | All three | Side-by-side comparison, best engine auto-selected |
+
+```python
+result = pm.fit(time, conc, dose=100, route="oral", method="all")
+```
+
+The Bayesian engine reports convergence diagnostics alongside the estimates,
+and a posterior whose chains have not mixed is penalised in the trust score
+rather than presented as a clean result:
+
+```python
+result = pm.fit(time, conc, dose=100, route="oral", method="bayesian")
+print(result.model.converged)             # False if r-hat >= 1.01 or ESS < 400
+print(result.model.convergence_report())  # per-parameter r-hat and ESS
+```
+
+The sampler is gradient-free (`DEMetropolisZ`), because the ODE solve has no
+analytical gradient. It therefore mixes slowly: models with many parameters
+fitted to sparse data will often fail to converge at the default settings, and
+the honest response is more draws or a simpler model, not a longer run of the
+same specification.
+
+---
+
+## Supported PK models
+
+| Model | Description | Type |
+|---|---|---|
+| `1cmt_iv` | One-compartment IV bolus | Linear |
+| `1cmt_oral` | One-compartment oral | Linear |
+| `2cmt_iv` | Two-compartment IV bolus | Linear |
+| `2cmt_oral` | Two-compartment oral | Linear |
+| `3cmt_iv` | Three-compartment IV bolus | Linear |
+| `3cmt_oral` | Three-compartment oral | Linear |
+| `1cmt_mm` | Michaelis–Menten elimination | Non-linear |
+| `2cmt_mm` | Two-compartment MM elimination | Non-linear |
+| `tmdd` | Target-mediated drug disposition | Non-linear |
+
+Plus five metabolite structures (single, sequential, parallel chains).
+
+---
+
+## Dosing regimens
+
+```python
+from pharmode import DosingRegimen
+
+DosingRegimen.single(dose=100)
+DosingRegimen.multiple(dose=100, interval=12, n_doses=14)
+DosingRegimen.infusion(dose=500, duration=0.5, interval=72, n_doses=4)
+DosingRegimen.cycle(dose=200, on_days=5, off_days=16, n_cycles=3)
+DosingRegimen.loading_maintenance(loading_dose=400, maintenance_dose=200,
+                                  interval=12, n_maintenance=5)
+DosingRegimen.custom([{"time": 0, "amount": 100}, {"time": 6, "amount": 50}])
+```
+
+Multi-dose simulation returns steady-state metrics automatically:
+
+```python
+reg = DosingRegimen.multiple(dose=100, interval=12, n_doses=14)
+out = pm.simulate_md("1cmt_oral", {"CL": 2.0, "Vd": 10.0, "ka": 1.5}, reg)
+print(out["steady_state"])   # Cmax_ss, Cmin_ss, AUC_ss, fluctuation, ...
+```
+
+---
+
+## Fitting a course of treatment
+
+### A note on records that begin after the first dose
+
+Integration starts when dosing starts, not when sampling starts, and each
+segment between dose events is integrated across its full width rather than
+across the span of the observations that happen to fall inside it.
+
+This matters because clinical records rarely begin at the moment of
+administration. A first sample drawn fifteen minutes into an infusion, or an
+hour after a bolus, leaves an interval that carries drug but no observations;
+integrating only between observations skips that interval and propagates a
+state as though nothing had been given. The symptom is a predicted
+concentration of zero at the first sample followed by a discontinuity, which
+a linear-space R² barely registers — on a remifentanil profile the linear R²
+read 0.79 while the log-space R² was −4.17.
+
+Versions before this correction were affected whenever two or more
+observations fell inside a single dose interval that began before the first
+of them. Anyone who fitted infusion data, or multiple-dose records whose
+sampling started after the first dose, should re-run those fits.
+`TestInfusionBeforeFirstSample` in the test suite checks the corrected
+behaviour against the closed-form solution for a constant-rate infusion.
+
+`fit` assumes the whole profile follows a single administration. Data
+collected over days of repeated dosing violates that assumption: the
+concentrations accumulate, and fitting a single-dose model to them biases
+every parameter. `fit_md` applies the doses at their scheduled times instead.
+
+```python
+from pharmode import DosingRegimen
+
+reg = DosingRegimen.multiple(dose=100, interval=12, n_doses=10)   # 5 days, bid
+result = pm.fit_md(time, conc, regimen=reg)
+```
+
+On simulated data from a five-day twice-daily course with 7% noise:
+
+| | CL error | Vd error | R² |
+|---|---|---|---|
+| `fit_md` | 0.2% | 6.3% | 0.999 |
+| `fit`, treating it as one dose | 99.9% | 2112% | −1.32 |
+
+Sampling has to be informative about both accumulation and the terminal
+phase. Troughs alone identify clearance but leave volume and absorption
+poorly determined, so at least one dosing interval should be sampled densely.
+
+---
+
+## Pharmacodynamics
+
+```python
+result = pm.pkpd(
+    time, conc, dose=100,
+    pd_model="emax_pd",
+    pd_params={"Emax": 95, "EC50": 5, "n": 1.5, "E0": 0},
+)
+effect = result["pd_profile"]
+```
+
+Available PD models: `linear_pd`, `emax_pd`, four indirect-response variants,
+`transit_pd`, and `cell_cycle_pd` (for cytotoxic agents).
+
+---
+
+## Population scaling
+
+```python
+from pharmode import PopulationScaler
+
+patient = PopulationScaler(weight=25, age=8, gfr=80, population="pediatric")
+print(patient.scaling_report({"CL": 5.0, "Vd": 20.0}))
+```
+
+Accounts for allometry, ontogeny (maturation), renal and hepatic impairment,
+CYP phenotype, and advanced age.
+
+---
+
+## Validation and interpretability
+
+```python
+print(result.validation.summary())        # statistical + physiological checks
+print(result.interpretability.summary())  # parameter sensitivity ranking
+
+from pharmode.interpretability.analysis import interpretability_report
+figs = interpretability_report(result)    # tornado, PDP, Sobol, correlation
+```
+
+The validation layer combines goodness-of-fit statistics (R², RMSE, AIC/BIC,
+residual normality, bootstrap intervals) with physiological bound checking,
+and reduces both to a 0–100 trust score.
+
+---
+
+## Advanced features
+
+- **SINDy** — sparse identification of the governing ODE directly from data
+  (experimental: the result depends heavily on the quality of the estimated
+  derivative, so use dense, low-noise profiles and treat the output as a
+  hypothesis rather than a conclusion)
+- **Tolerance / rebound** — counter-regulation, precursor pool, receptor
+  down-regulation, homeostatic models
+- **Drug–drug interaction** — competitive and mechanism-based inhibition,
+  enzyme induction, P-gp inhibition, protein-binding displacement
+- **Benchmark suite** — validation against literature parameters for
+  warfarin, metformin, trastuzumab, high-dose methotrexate, ibuprofen
+
+```python
+from pharmode import BenchmarkSuite
+BenchmarkSuite().run_all(verbose=True)
+```
+
+---
+
+## Validation against real data
+
+Validation uses two public datasets chosen to differ in the properties that
+bear on automatic identification: route of administration and disposition
+structure. In both cases the same parameters are estimated by three routes
+that share no code:
+
+| Route | Model | Optimiser | Objective |
+|---|---|---|---|
+| A | numerical ODE, structure selected by PharmODE | differential evolution | log space |
+| B | analytical solution, structure fixed by the analyst | Levenberg–Marquardt | linear space |
+| C | none (non-compartmental) | log-linear regression | — |
+
+Agreement across routes constrains the estimate in a way that repeating one
+estimator on simulated data cannot, since the three differ in model
+representation, optimiser and error model.
+
+### Theophylline — oral, one compartment
+
+`examples/validate_independent.py`, 12 subjects, R's `datasets::Theoph`
+(Boeckmann, Sheiner & Beal 1994). Median absolute difference:
+
+| | A vs B | A vs C | B vs C |
+|---|---|---|---|
+| Clearance | 3.3% | 2.6% | 4.1% |
+| Volume | 2.6% | 2.8% | 3.8% |
+| Half-life | 5.6% | 3.2% | 6.4% |
+
+Median R² 0.941; PKPy reports 0.933 on the same dataset. Weight-normalised
+clearance had a median of 0.0428 L/h/kg against a published adult median of
+0.053 L/h/kg pooled from 16 population analyses (Wang et al., *J Clin Pharm
+Ther* 2016), 19% lower and within the ~34% interindividual variability those
+analyses report.
+
+### Indomethacin — intravenous, two compartments
+
+`examples/validate_indometh.py`, 6 subjects, 11 observations each over 8 h,
+25 mg intravenous bolus, R's `datasets::Indometh` (Kwan et al., *J
+Pharmacokinet Biopharm* 1976). Indomethacin is described in the literature by
+a two-compartment open model (Helleberg, *Clin Pharmacokinet* 1981), which
+makes the selected structure a testable prediction rather than an assumption.
+
+PharmODE selected `2cmt_iv` for five of the six subjects and `3cmt_iv` for
+one; median R² 0.984. Median absolute difference:
+
+| | A vs B | A vs C | B vs C |
+|---|---|---|---|
+| Clearance | 24.5% | 18.0% | 8.0% |
+| Steady-state volume | 77.6% | 35.5% | 37.9% |
+| Terminal half-life | 94.3% | 16.6% | 40.3% |
+
+Agreement is markedly weaker than for Theophylline, and the reason is in the
+sampling rather than the estimator. The record stops at 8 h for a drug whose
+terminal phase runs to 5–10 h, so the slow phase is characterised over less
+than one half-life. Volume and terminal half-life depend on that phase and
+scatter accordingly, while clearance, which depends mainly on the observed
+area, holds together better. Route B's smaller spread against route C
+reflects the same thing from the other side: fixing the structure by hand
+removes one source of variation that route A must carry.
+
+The literature comparison shows the same effect. Median clearance was 0.120
+L/h/kg assuming 70 kg, against a published adult range of 0.044–0.109 L/h/kg
+(Alvan et al., *Clin Pharmacol Ther* 1975), and median terminal half-life
+4.19 h against a published 5–10 h. Truncating the record shortens the
+apparent terminal phase and reduces the extrapolated area, which raises
+clearance and lowers half-life together — the direction observed. All three
+routes are displaced alike, the missing information being in the data rather
+than in any estimator.
+
+The value of this dataset is therefore not a tight agreement with published
+values. It is that a second route and a second structure are identified
+correctly without instruction, and that the guards described above are what
+make that possible: without the small-sample criterion and the
+terminal-phase constraint, three of the six subjects returned
+three-compartment structures with half-lives of 97 h and 1360 h at R² above
+0.997.
+
+### Structure identification across four datasets
+
+The comparisons above ask whether PharmODE reaches the same parameters as
+other estimators. A separate question is whether it reaches the same
+*structure* as the source literature, and answering it needs datasets whose
+structure was settled independently.
+
+`examples/validate_panel.py` fits every profile in four public studies from
+concentrations and a dose alone. No structure is supplied, no starting values
+are given, and the candidate set is identical for every dataset within a
+route.
+
+| Dataset | Route | n | Reference structure | Recovered | Median R² | Median t½ |
+|---|---|---|---|---|---|---|
+| Theophylline | oral | 12 | 1cmt + depot (SSfol) | 11/12 | 0.941 | 7.47 h |
+| Indomethacin | IV bolus | 6 | 2cmt (Kwan 1976) | 5/6 | 0.984 | 4.18 h |
+| Cefamandole | IV bolus | 6 | 2cmt (SSbiexp) | 5/6 | 0.953 | 3.92 h |
+| Remifentanil | IV infusion | 3 | 3cmt (Minto 1997) | 1/3 | 0.891 | 17 min |
+| **Total** | | **27** | | **22/27 (81%)** | | |
+
+Three administration modes and three disposition structures are covered. The
+reference structures come from the analyses distributed with the data —
+`SSfol` and `SSbiexp` are the self-starting models the nlme documentation
+applies to Theophylline and Cefamandole — or from the pharmacological
+literature for the drug.
+
+A note on terminology. Davidian & Giltinan describe the Theophylline model
+as two-compartment because they count the absorption depot. In the convention
+used here, and by most PK software, a depot plus a central compartment is
+`1cmt_oral`. The structures agree; only the naming differs.
+
+Remifentanil is the weakest row and the most informative one. Records run to
+under two hours for a drug whose terminal phase is minutes long, so the third
+compartment is at the edge of what the sampling supports: it is recovered in
+one subject, and in another the three-compartment candidate fits marginally
+better (R² 0.873 against 0.868) but implies a terminal phase beyond five
+observation spans and is set aside by the constraint described above. Only
+three of the study's 65 subjects were run here; `load_remifentanil` takes a
+`max_subjects` argument for a fuller pass.
+
+Cefamandole shows the validation layer doing the work it exists for. The
+published half-life is around 0.8 h, and the six subjects split cleanly:
+
+```
+  subj 1: score= 62  R²=0.8192  t½=12.40 h  terminal phase flagged
+  subj 4: score= 66  R²=0.8634  t½=12.13 h  terminal phase flagged
+  subj 3: score= 90  R²=0.9511  t½= 1.21 h
+  subj 5: score= 90  R²=0.9872  t½= 1.10 h
+  subj 2: score= 90  R²=0.9986  t½= 1.47 h
+  subj 6: score=100  R²=0.9555  t½= 6.37 h
+```
+
+The two implausible half-lives carry the two lowest trust scores, without any
+drug-specific knowledge being supplied. A user reading the score alone would
+set those two aside and keep the rest.
+
+The dose for Cefamandole is 15 mg/kg and the dataset records no weights, so a
+70 kg reference is assumed. That scales clearance and volume but leaves the
+structure, the rate constants and the half-lives untouched, which are the
+quantities compared against the literature here.
+
+Three further datasets were examined and set aside, since individual
+compartmental identification needs a profile that determines the parameters
+on its own: `nlme::Tetracycline1/2` (crossover design giving four
+observations per profile, fewer than the parameter count of any oral
+candidate), `nlme::Phenobarb` (neonatal population study; two of 59 subjects
+carry five or more concentrations) and `nlme::Quinidine` (sparse routine
+clinical sampling designed for population analysis).
+
+### Reading the two together
+
+Route A's R² runs slightly below route B's in both datasets. This follows
+from the objective: PharmODE minimises error in log space, weighting low
+concentrations more heavily, and therefore scores lower on a linear-space
+statistic while fitting the terminal phase more closely.
+
+What these results establish is internal consistency across estimators, and
+structural identification matching the source literature in 22 of 27 profiles
+across four drugs, three routes and three disposition structures. They do not
+establish equivalence with the parameterisation a regulatory submission would
+use, which would require comparison against reference pharmacometric software
+on the same data.
+
+---
+
+## Testing
+
+```bash
+pytest tests/ -m "not slow"    # fast suite, ~40 s
+pytest tests/                  # full suite, includes benchmark fits
+```
+
+Tests marked `slow` run the global optimiser end to end and take several
+minutes; everything else completes in under a minute.
+
+The results quoted in this README are reproducible from the scripts in
+`examples/`:
+
+| Script | Reproduces |
+|---|---|
+| `validate_independent.py` | Theophylline, 12 subjects, three estimation routes |
+| `validate_indometh.py` | Indomethacin, 6 subjects, structure selection and three routes |
+| `validate_panel.py` | Structure identification across four datasets and three routes |
+| `identifiability_demo.py` | The flip-flop branch on Theophylline subject 9 |
+| `ecosystem_comparison.py` | The comparison table, by inspecting the installed packages |
+
+`validate_panel.py` is the slowest of the four; `load_remifentanil` accepts a
+`max_subjects` argument to bound it. `ecosystem_comparison.py` reports on
+whichever of `pharmpy-core`, `chi-drm` and `pysb-pkpd` are present and marks the rest as absent; the three
+validation scripts download their data from the Rdatasets mirror and need
+no local files.
+
+---
+
+## Scope
+
+PharmODE performs individual-level analysis. It estimates parameters for one
+concentration–time profile at a time and does not fit a hierarchical model,
+so between-subject variability is obtained by summarising individual fits
+rather than by estimating random effects jointly. Population analyses that
+require the mixed-effects formulation belong to NONMEM, Monolix or nlmixr2,
+and PharmODE is positioned upstream of them: it establishes which structure
+the data support and supplies parameter values that such software takes as
+initial estimates.
+
+Empirical support covers four drugs, three routes and three disposition
+structures, as set out above. The remaining modules — metabolite chains,
+TMDD, drug–drug interaction, tolerance and rebound, population scaling, the
+pharmacodynamic models and SINDy — are verified against simulated data with
+known parameters, which establishes that the implementations recover what
+they are given but not how they behave on clinical data.
+
+Among the inference engines, the classical one carries the validation
+described above. The Bayesian and Neural ODE engines are optional extras
+under lighter test. The Bayesian sampler is gradient-free, since the ODE
+solve provides no analytical gradient, and consequently mixes slowly:
+models with many parameters fitted to sparse data frequently fail to
+converge at default settings. The result reports the diagnostics rather than
+suppressing them, and non-convergence is reflected in the trust score.
+
+The trust score summarises statistical fit and physiological plausibility. It
+is a measure of internal consistency and does not speak to clinical validity.
+Sparse or noisy profiles may not distinguish competing compartmental
+structures at all, in which case the selection is arbitrary among the
+candidates it cannot separate — the near-identifiability flags exist to make
+that visible. Outputs are intended for research use and should not inform
+dosing decisions without independent expert review.
+
+---
+
+## Citation
+
+```
+Kose, U. (2026). PharmODE: Automated PK/PD ODE Model Identification Library.
+https://github.com/utkukose/pharmode
+```
+
+---
+
+## Licence
+
+MIT © Utku Kose
