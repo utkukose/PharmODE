@@ -1,0 +1,98 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pharmode"
+version = "1.0.0"
+description = "Automated PK/PD ODE model identification, validation and interpretation"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [
+    { name = "Utku Kose", email = "utkukose@gmail.com" },
+]
+maintainers = [
+    { name = "Utku Kose", email = "utkukose@gmail.com" },
+]
+keywords = [
+    "pharmacokinetics",
+    "pharmacodynamics",
+    "PKPD",
+    "compartmental-model",
+    "ODE",
+    "system-identification",
+    "model-selection",
+    "bayesian-inference",
+    "neural-ode",
+    "explainable-ai",
+    "drug-development",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Healthcare Industry",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+dependencies = [
+    "numpy>=1.21",
+    "scipy>=1.7",
+]
+
+[project.optional-dependencies]
+plot = [
+    "matplotlib>=3.4",
+    "plotly>=5.0",
+]
+bayesian = [
+    "pymc>=5.0",
+    "arviz>=0.15",
+    # PyMC's progress bar imports matplotlib for colour handling, and ArviZ
+    # needs it for its diagnostics, so it is a real requirement here.
+    "matplotlib>=3.4",
+]
+neural = [
+    "torch>=2.0",
+    "torchdiffeq>=0.2.3",
+]
+all = [
+    "matplotlib>=3.4",
+    "plotly>=5.0",
+    "pymc>=5.0",
+    "arviz>=0.15",
+    "torch>=2.0",
+    "torchdiffeq>=0.2.3",
+]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov",
+    "black",
+    "ruff",
+    "build",
+    "twine",
+]
+
+[project.urls]
+Homepage      = "https://github.com/utkukose/pharmODE"
+Repository    = "https://github.com/utkukose/pharmODE"
+Issues        = "https://github.com/utkukose/pharmODE/issues"
+Documentation = "https://github.com/utkukose/pharmode#readme"
+
+[tool.setuptools.packages.find]
+include = ["pharmode*"]
+exclude = ["tests*", "examples*", "docs*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: marks tests as slow (deselect with -m 'not slow')",
+]
