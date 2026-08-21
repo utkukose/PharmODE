@@ -2,7 +2,7 @@
   <img src="https://raw.githubusercontent.com/utkukose/PharmODE/main/docs/img/logo.png" alt="PharmODE" width="360">
 </p>
 
-<h1 align="center">PharmODE</h1>
+<h1 align="center">PharmODE</h1> 
 
 <p align="center">
   <em>Automated PK/PD ODE model identification from concentration–time data</em>
